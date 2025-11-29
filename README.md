@@ -29,7 +29,7 @@ This version uses the HC-SR04 ultrasonic sensor instead of the TFMini LIDAR sens
 | ECHO        | GPIO 13 (D7)|
 | GND         | GND         |
 
-**Note**: The HC-SR04 operates at 5V logic levels. The ESP32/ESP8266 GPIO pins are 3.3V tolerant, so you may need a voltage divider on the ECHO pin for reliable operation.
+**Note**: The HC-SR04 operates at 5V logic levels. The ESP32/ESP8266 GPIO pins operate at 3.3V and are typically NOT 5V tolerant. The ECHO pin outputs 5V which could damage the microcontroller. **A voltage divider on the ECHO pin is strongly recommended** for reliable and safe operation (e.g., 1kΩ + 2kΩ resistor divider to convert 5V to ~3.3V).
 
 ### ESP8266 Support Has Ended (v0.52+)
 
