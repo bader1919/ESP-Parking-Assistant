@@ -2,7 +2,34 @@
 
 ![Four_Bars_ExtraSmall](https://user-images.githubusercontent.com/55962781/202794373-1cdfc5d2-508c-4eeb-9bc8-bf75e5dc39d9.jpg)
 
-A simple to build and use garage parking assistant using an ESP8266 or ESP32 and WS2812b LEDs.  Using a low cost Wemos D1 Mini or ESP32 Mini, a short strip of around 20-40 WS2812b LED pixels and TFMini-s LIDAR distance sensor, a visual parking assistant system for putting your car in the same location in the garage each time can easily be created.
+A simple to build and use garage parking assistant using an ESP8266 or ESP32 and WS2812b LEDs.  Using a low cost Wemos D1 Mini or ESP32 Mini, a short strip of around 20-40 WS2812b LED pixels and HC-SR04 ultrasonic distance sensor, a visual parking assistant system for putting your car in the same location in the garage each time can easily be created.
+
+### HC-SR04 Ultrasonic Sensor
+
+This version uses the HC-SR04 ultrasonic sensor instead of the TFMini LIDAR sensor. The HC-SR04 is a low-cost, widely available ultrasonic distance sensor with the following specifications:
+
+- **Operating Voltage**: 5V DC
+- **Measuring Range**: 2cm to 400cm (0.8" to 157")
+- **Accuracy**: ±3mm
+- **Measuring Angle**: 15 degrees
+
+#### Wiring (ESP32):
+| HC-SR04 Pin | ESP32 Pin |
+|-------------|-----------|
+| VCC         | 5V        |
+| TRIG        | GPIO 17   |
+| ECHO        | GPIO 16   |
+| GND         | GND       |
+
+#### Wiring (ESP8266):
+| HC-SR04 Pin | ESP8266 Pin |
+|-------------|-------------|
+| VCC         | 5V (VIN)    |
+| TRIG        | GPIO 14 (D5)|
+| ECHO        | GPIO 13 (D7)|
+| GND         | GND         |
+
+**Note**: The HC-SR04 operates at 5V logic levels. The ESP32/ESP8266 GPIO pins are 3.3V tolerant, so you may need a voltage divider on the ECHO pin for reliable operation.
 
 ### ESP8266 Support Has Ended (v0.52+)
 

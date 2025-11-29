@@ -12,7 +12,7 @@
 
 #include <Wire.h>
 #include <LittleFS.h>
-#include <TFMPlus.h>                    //https://github.com/budryerson/TFMini-Plus (v1.5.0)
+// HC-SR04 Ultrasonic sensor - no external library required, uses GPIO timing
 #include <WiFiClient.h>                 //Arduino ESP Core - creates a client that can connect to an IP address
 #include <PubSubClient.h>               //https://github.com/knolleary/pubsubclient  Provides MQTT functions (v2.8)
 #include <ArduinoOTA.h>                 //https://github.com/jandrassy/ArduinoOTA (v1.1.0)
@@ -29,8 +29,9 @@
 #include <WebServer.h>
 #include <Update.h>
 #define LED_DATA_PIN 19                 // Pin connected to LED strip DIN (Different for ESP32 vs. ESP8266)
-#define ESP32_RX_PIN 16                 // To TF-Mini TX
-#define ESP32_TX_PIN 17                 // To TF-Mini RX 
+// HC-SR04 Ultrasonic Sensor Pins (ESP32)
+#define HCSR04_TRIG_PIN 17              // Trigger pin for HC-SR04
+#define HCSR04_ECHO_PIN 16              // Echo pin for HC-SR04
 #elif defined(ESP8266)
 #define VERSION "v0.52 (ESP8266)"
 #include <ESP8266WiFi.h>                //Arudino ESP8266 Core - standard wifi connnectivity
@@ -38,6 +39,9 @@
 #include <WiFiUdp.h>                    //Arduino ESP core - provides UDP
 #include <ESP8266HTTPUpdateServer.h>    //Arudino ESP8266 Core - needed for OTA Updates
 #define LED_DATA_PIN 12                 //Pin connected to LED strip DIN (ESP8266 only)
+// HC-SR04 Ultrasonic Sensor Pins (ESP8266)
+#define HCSR04_TRIG_PIN 14              // Trigger pin for HC-SR04 (D5)
+#define HCSR04_ECHO_PIN 13              // Echo pin for HC-SR04 (D7)
 #endif
 
 #ifdef ESP32
@@ -169,7 +173,7 @@ String WebColors[10];
 
 //OTHER GLOBAL VARIABLES
 bool onboarding = false;        //Will be set to true if no config file or wifi cannot be joined
-bool tfMiniEnabled = false;
+bool hcsr04Enabled = false;     // HC-SR04 ultrasonic sensor enabled flag
 bool blinkOn = false;
 bool blinkSideOn = false;
 int intervalDistance = 0;
@@ -202,7 +206,7 @@ WiFiClient espClient;
   PubSubClient client(espClient);
 #endif
 
-TFMPlus tfmini;
+// HC-SR04 Ultrasonic Sensor - no external object needed, uses GPIO timing
 CRGB LEDs[NUM_LEDS_MAX];  
 
 //---- Captive Portal -------
@@ -214,6 +218,62 @@ void saveConfigCallback () {
   shouldSaveConfig = true;
 }
 //---------------------------
+
+// ==============================
+//  HC-SR04 Ultrasonic Sensor Functions
+// ==============================
+// Read distance from HC-SR04 ultrasonic sensor
+// Returns distance in millimeters, or error code if read fails
+// Error codes: 8888 = timeout/no echo, 9999 = sensor not enabled
+int16_t readHCSR04Distance() {
+  if (!hcsr04Enabled) {
+    return 9999;  // Sensor not enabled
+  }
+  
+  // Clear the trigger pin
+  digitalWrite(HCSR04_TRIG_PIN, LOW);
+  delayMicroseconds(2);
+  
+  // Send a 10 microsecond pulse to trigger
+  digitalWrite(HCSR04_TRIG_PIN, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(HCSR04_TRIG_PIN, LOW);
+  
+  // Read the echo pin, with timeout (30ms for ~5m max range)
+  unsigned long duration = pulseIn(HCSR04_ECHO_PIN, HIGH, 30000);
+  
+  if (duration == 0) {
+    return 8888;  // Timeout - no echo received (out of range or sensor issue)
+  }
+  
+  // Calculate distance in millimeters
+  // Speed of sound is approximately 343 m/s at 20°C
+  // Distance = (duration * speed of sound) / 2 (round trip)
+  // Distance (mm) = (duration (µs) * 0.343) / 2 = duration * 0.1715
+  int16_t distanceMM = (duration * 343) / 2000;
+  
+  // HC-SR04 effective range is 20mm to 4000mm (2cm to 400cm)
+  // Return max value if out of range
+  if (distanceMM < 20) {
+    return 20;  // Minimum detectable distance
+  }
+  if (distanceMM > 4000) {
+    return 8888;  // Out of range
+  }
+  
+  return distanceMM;
+}
+
+// Initialize HC-SR04 GPIO pins
+void setupHCSR04() {
+  pinMode(HCSR04_TRIG_PIN, OUTPUT);
+  pinMode(HCSR04_ECHO_PIN, INPUT);
+  digitalWrite(HCSR04_TRIG_PIN, LOW);
+  hcsr04Enabled = true;
+  #if defined(SERIAL_DEBUG) && (SERIAL_DEBUG == 1)
+    Serial.println("HC-SR04 ultrasonic sensor initialized");
+  #endif
+}
 
 // ==============================
 //  Define Effects 
@@ -1687,8 +1747,9 @@ void getCalibrationData() {
   int16_t frontDistIN = 0;
   int16_t sideDistMM = 0;
   int16_t sideDistIN = 0;
-  if (tfmini.getData(frontDistRaw)) {
-    frontDistMM = frontDistRaw * 10;
+  // Read distance from HC-SR04 ultrasonic sensor
+  frontDistMM = readHCSR04Distance();
+  if (frontDistMM < 8888) {  // Valid reading (not error code)
     float frontDistInTrue = (frontDistMM / 25.4);
     frontDistIN = round(frontDistInTrue);
   } else {
@@ -1926,7 +1987,7 @@ void setup() {
   // Serial monitor
   #ifdef ESP32
     Serial.begin(115200);
-    Serial2.begin(115200, SERIAL_8N1, ESP32_RX_PIN, ESP32_TX_PIN);
+    // HC-SR04 uses GPIO pins, no Serial2 needed
   #elif defined(SERIAL_DEBUG) && (SERIAL_DEBUG == 1)
     Serial.begin(115200);
     Serial.println("Booting...");
@@ -2000,20 +2061,12 @@ void setup() {
     FastLED.setMaxPowerInVoltsAndMilliamps(5, milliamps);
     FastLED.setBrightness(activeBrightness);
 
-    // --------------
-    // SETUP TFMINI
-    // --------------
-    // TFMini uses Serial pins, so SERIAL_DEBUB must be 0 for ESP8266 - otherwise only zero distance will be reported
-    // ESP32 uses Serial2, so normal serial output via monitor is possible
-    #ifdef ESP32
-      tfmini.begin(&Serial2);
-      tfMiniEnabled = true;
-    #elif defined(SERIAL_DEBUG) && (SERIAL_DEBUG == 0)
-      Serial.begin(115200);
-      delay(20);
-      tfmini.begin(&Serial);
-      tfMiniEnabled = true;
-    #endif
+    // -----------------
+    // SETUP HC-SR04
+    // -----------------
+    // HC-SR04 ultrasonic sensor uses GPIO pins for trigger and echo
+    // Works with both ESP32 and ESP8266
+    setupHCSR04();
 
     // ---------------------------------------------------
     // Setup Side Sensor VL53L0X (only available on ESP32)
@@ -2080,16 +2133,9 @@ void loop() {
   int16_t distance = 0;
   int16_t vl_side_dist = 0;
 
-  //Attempt to get reading from TFMini
-  if (tfMiniEnabled) {
-    if (tfmini.getData(distance)) {
-      tf_dist = distance * 10;
-    } else {
-      tf_dist = 8888;  //Default value if reading unsuccessful
-    }
-  } else {
-    tf_dist = 9999;  //Default value if TFMini not enabled (serial connection failed)
-  }
+  //Attempt to get reading from HC-SR04 ultrasonic sensor
+  tf_dist = readHCSR04Distance();
+  // tf_dist now contains distance in mm, or error code (8888=timeout, 9999=disabled)
 
   #if defined(ESP32)
     if ((useSideSensor) && (sideSensorPos > 0) && (leftDistance > 0) && (rightDistance > 0)) {
@@ -2216,7 +2262,7 @@ void loop() {
       if (carDetected) carStatus = 1;
 
       if (tf_dist > 50000) {
-        measureDistance = tf_dist * 1.0 ;  //TFMini returning error code, just output to MQTT for troubleshooting
+        measureDistance = tf_dist * 1.0 ;  //HC-SR04 returning error code, just output to MQTT for troubleshooting
       } else if (tf_dist > 5080) {         // Out of range
         if (uomDistance) {
           measureDistance = 5080;
